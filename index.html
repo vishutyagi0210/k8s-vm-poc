@@ -36,16 +36,24 @@ small{color:#94a3b8}
 </main>
 <script>
 const $=id=>document.getElementById(id);
+function authHeaders(extra={}){
+  const token=sessionStorage.getItem('portalAuth');
+  return token?{...extra,'Authorization':'Basic '+token}:extra;
+}
+async function apiFetch(path,opts={}){
+  opts.credentials='include'; opts.headers=authHeaders(opts.headers||{});
+  return fetch((typeof API_BASE!=='undefined'?API_BASE:'')+path,opts);
+}
 // Backend address. Leave empty while the backend is not hosted yet:
 // the page then shows backend not connected and creates nothing.
 // Later set it to the backend HTTPS domain, for example
 // const API_BASE = "https://api.example.com";
 const API_BASE = "https://api.tyagi.fun";
 async function load(){
-  let h={live:false}; try{ h=await (await fetch(API_BASE+'/api/health')).json(); }catch(e){}
+  let h={live:false}; try{ h=await (await apiFetch('/api/health')).json(); }catch(e){}
   $('mode').textContent=h.live?'Live: AWX connected':'Demo mode: AWX not connected yet';
   $('mode').className='badge '+(h.live?'live':'demo');
-  let t=[]; try{ t=await (await fetch(API_BASE+'/api/tenants',{credentials:'include'})).json(); }catch(e){}
+  let t=[]; try{ t=await (await apiFetch('/api/tenants')).json(); }catch(e){}
   $('tenants').innerHTML=t.length?t.map(x=>`<div class="tenant"><div><b>${x.name}</b>
     <small>${x.flavor} VM, ${x.state}${x.ip?', IP '+x.ip:''}</small></div>
     <span><button onclick="openPort('${x.name}')">Open port</button>
@@ -54,7 +62,7 @@ async function load(){
 }
 async function poll(job){
   for(let i=0;i<120;i++){
-    const j=await (await fetch(API_BASE+'/api/jobs/'+job,{credentials:'include'})).json();
+    const j=await (await apiFetch('/api/jobs/'+job)).json();
     $('status').textContent='Job '+job+': '+j.status+(j.detail?'\\n'+j.detail:'');
     if(['successful','failed','error','canceled'].includes(j.status)){load();return;}
     await new Promise(r=>setTimeout(r,2000));
@@ -64,7 +72,7 @@ $('create').onclick=async()=>{
   $('create').disabled=true;
   const body={tenant_name:$('tenant').value.trim(),flavor:$('flavor').value,
     expose_public:$('public').checked,vm_password:$('vmpass').value,disk_size:$('disk').value+'Gi'};
-  const r=await fetch(API_BASE+'/api/tenants',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const r=await apiFetch('/api/tenants',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const j=await r.json();
   $('status').textContent=r.ok?'Job launched: '+j.job_id:('Error: '+(j.error||r.status));
   if(r.ok) await poll(j.job_id);
@@ -73,14 +81,14 @@ $('create').onclick=async()=>{
 async function openPort(name){
   const port=prompt('Port to open for '+name+' (1024-65535)','30004');
   if(!port)return;
-  const r=await fetch(API_BASE+'/api/tenants/'+name+'/open-port',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({open_port:Number(port)})});
+  const r=await apiFetch('/api/tenants/'+name+'/open-port',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({open_port:Number(port)})});
   const j=await r.json();
   $('status').textContent=r.ok?'Open port job launched: '+j.job_id:('Error: '+(j.error||r.status));
   if(r.ok) await poll(j.job_id);
 }
 async function del(name){
   if(!confirm('Delete tenant '+name+'?'))return;
-  const r=await fetch(API_BASE+'/api/tenants/'+name,{method:'DELETE',credentials:'include'});
+  const r=await apiFetch('/api/tenants/'+name,{method:'DELETE'});
   const j=await r.json();
   $('status').textContent=r.ok?'Delete job launched: '+j.job_id:('Error: '+(j.error||r.status));
   if(r.ok) await poll(j.job_id);
