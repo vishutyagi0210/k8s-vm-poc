@@ -47,7 +47,7 @@ async function load(){
   $('mode').className='badge '+(h.live?'live':'demo');
   let t=[]; try{ t=await (await fetch(API_BASE+'/api/tenants',{credentials:'include'})).json(); }catch(e){}
   $('tenants').innerHTML=t.length?t.map(x=>`<div class="tenant"><div><b>${x.name}</b>
-    <small>${x.flavor} VM, ${x.state}</small></div>
+    <small>${x.flavor} VM, ${x.state}${x.ip?', IP '+x.ip:''}</small></div>
     <span><button onclick="openPort('${x.name}')">Open port</button>
     <button class="danger" onclick="del('${x.name}')">Delete</button></span></div>`).join('')
     :'<small>No tenant yet.</small>';
