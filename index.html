@@ -26,10 +26,11 @@ small{color:#94a3b8}
 <select id="flavor"><option value="small">Small: 1 CPU, 1 GiB</option>
 <option value="medium" selected>Medium: 2 CPU, 2 GiB</option>
 <option value="large">Large: 4 CPU, 4 GiB</option></select></div>
-</div>
+<div><label>Disk size (GiB)</label><input id="disk" type="number" value="20" min="10" max="100"></div></div>
+<label>VM password</label><input id="vmpass" type="password" autocomplete="new-password">
 <label><input id="public" type="checkbox" checked style="width:auto"> Public IP for the app</label>
 <button id="create">Create tenant</button>
-<p><small>One click creates the tenant space, quota, network policy, VM and container app through AWX.</small></p>
+<p><small>One click creates the tenant space, quota, network policy and VM through AWX.</small></p>
 <div id="status"></div></div>
 <div class="card"><h2>Tenants</h2><div id="tenants"><small>No tenant yet.</small></div></div>
 </main>
@@ -39,20 +40,21 @@ const $=id=>document.getElementById(id);
 // the page then shows backend not connected and creates nothing.
 // Later set it to the backend HTTPS domain, for example
 // const API_BASE = "https://api.example.com";
-const API_BASE = "";
+const API_BASE = "https://api.tyagi.fun";
 async function load(){
   let h={live:false}; try{ h=await (await fetch(API_BASE+'/api/health')).json(); }catch(e){}
   $('mode').textContent=h.live?'Live: AWX connected':'Demo mode: AWX not connected yet';
   $('mode').className='badge '+(h.live?'live':'demo');
-  let t=[]; try{ t=await (await fetch(API_BASE+'/api/tenants')).json(); }catch(e){}
+  let t=[]; try{ t=await (await fetch(API_BASE+'/api/tenants',{credentials:'include'})).json(); }catch(e){}
   $('tenants').innerHTML=t.length?t.map(x=>`<div class="tenant"><div><b>${x.name}</b>
     <small>${x.flavor} VM, ${x.state}</small></div>
-    <button class="danger" onclick="del('${x.name}')">Delete</button></div>`).join('')
+    <span><button onclick="openPort('${x.name}')">Open port</button>
+    <button class="danger" onclick="del('${x.name}')">Delete</button></span></div>`).join('')
     :'<small>No tenant yet.</small>';
 }
 async function poll(job){
   for(let i=0;i<120;i++){
-    const j=await (await fetch(API_BASE+'/api/jobs/'+job)).json();
+    const j=await (await fetch(API_BASE+'/api/jobs/'+job,{credentials:'include'})).json();
     $('status').textContent='Job '+job+': '+j.status+(j.detail?'\\n'+j.detail:'');
     if(['successful','failed','error','canceled'].includes(j.status)){load();return;}
     await new Promise(r=>setTimeout(r,2000));
@@ -61,16 +63,24 @@ async function poll(job){
 $('create').onclick=async()=>{
   $('create').disabled=true;
   const body={tenant_name:$('tenant').value.trim(),flavor:$('flavor').value,
-    app_replicas:1,expose_public:$('public').checked};
-  const r=await fetch(API_BASE+'/api/tenants',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    expose_public:$('public').checked,vm_password:$('vmpass').value,disk_size:$('disk').value+'Gi'};
+  const r=await fetch(API_BASE+'/api/tenants',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const j=await r.json();
   $('status').textContent=r.ok?'Job launched: '+j.job_id:('Error: '+(j.error||r.status));
   if(r.ok) await poll(j.job_id);
   $('create').disabled=false; load();
 };
+async function openPort(name){
+  const port=prompt('Port to open for '+name+' (1024-65535)','30004');
+  if(!port)return;
+  const r=await fetch(API_BASE+'/api/tenants/'+name+'/open-port',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({open_port:Number(port)})});
+  const j=await r.json();
+  $('status').textContent=r.ok?'Open port job launched: '+j.job_id:('Error: '+(j.error||r.status));
+  if(r.ok) await poll(j.job_id);
+}
 async function del(name){
   if(!confirm('Delete tenant '+name+'?'))return;
-  const r=await fetch(API_BASE+'/api/tenants/'+name,{method:'DELETE'});
+  const r=await fetch(API_BASE+'/api/tenants/'+name,{method:'DELETE',credentials:'include'});
   const j=await r.json();
   $('status').textContent=r.ok?'Delete job launched: '+j.job_id:('Error: '+(j.error||r.status));
   if(r.ok) await poll(j.job_id);
